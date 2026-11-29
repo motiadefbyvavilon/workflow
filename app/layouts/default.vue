@@ -5,6 +5,7 @@ const route = useRoute()
 const links = [
   { to: '/dashboard', label: 'Дашборд' },
   { to: '/requests', label: 'Заявки' },
+  { to: '/booking', label: 'Бронирование' },
   { to: '/profile', label: 'Профиль' },
 ]
 

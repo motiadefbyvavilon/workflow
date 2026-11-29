@@ -13,6 +13,7 @@
         <NuxtLink to="/faq" class="pub-link" active-class="active">FAQ</NuxtLink>
         <NuxtLink to="/help" class="pub-link" active-class="active">Help center</NuxtLink>
         <NuxtLink to="/articles" class="pub-link" active-class="active">Статьи</NuxtLink>
+        <NuxtLink to="/booking" class="pub-link" active-class="active">Бронирование</NuxtLink>
         <NuxtLink to="/login" class="btn btn-primary btn-sm">Войти</NuxtLink>
       </nav>
     </header>
