@@ -115,10 +115,43 @@ async function migrate(db: PGlite): Promise<void> {
       created_at timestamptz NOT NULL DEFAULT now()
     );
 
+    -- Модуль «Бронирование ресурсов»: ресурсы, брони, уведомления участникам.
+    -- Интервалы брони — полуинтервалы [start_at, end_at): CHECK гарантирует
+    -- end_at > start_at; пересечение проверяется в bookingRepo (409 при конфликте).
+    CREATE TABLE IF NOT EXISTS resources (
+      id serial PRIMARY KEY,
+      name text NOT NULL,
+      type text NOT NULL DEFAULT 'other',
+      description text,
+      responsible text
+    );
+
+    CREATE TABLE IF NOT EXISTS bookings (
+      id serial PRIMARY KEY,
+      resource_id int NOT NULL REFERENCES resources(id) ON DELETE CASCADE,
+      title text NOT NULL,
+      start_at timestamptz NOT NULL,
+      end_at timestamptz NOT NULL,
+      participants text[] NOT NULL DEFAULT '{}',
+      created_by int NOT NULL REFERENCES users(id),
+      created_at timestamptz NOT NULL DEFAULT now(),
+      CHECK (end_at > start_at)
+    );
+
+    CREATE TABLE IF NOT EXISTS notifications (
+      id serial PRIMARY KEY,
+      email text NOT NULL,
+      text text NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      read boolean NOT NULL DEFAULT false
+    );
+
     CREATE INDEX IF NOT EXISTS idx_requests_author ON requests(author_id);
     CREATE INDEX IF NOT EXISTS idx_requests_assignee ON requests(assignee_id);
     CREATE INDEX IF NOT EXISTS idx_comments_request ON comments(request_id);
     CREATE INDEX IF NOT EXISTS idx_events_request ON request_events(request_id);
+    CREATE INDEX IF NOT EXISTS idx_bookings_resource ON bookings(resource_id, start_at);
+    CREATE INDEX IF NOT EXISTS idx_notifications_email ON notifications(email, created_at);
   `)
 }
 
@@ -200,6 +233,16 @@ const SEED_REQUESTS: {
 ]
 
 async function seed(db: PGlite): Promise<void> {
+  // Ресурсы бронирования добавляются и в существующие БД (миграция данных
+  // нового домена) — поэтому до раннего выхода seedCore.
+  await seedResourcesIfEmpty(db)
+  await seedCore(db)
+  // Демо-брони — после пользователей: нужен created_by (первый admin).
+  await seedDemoBookingsIfEmpty(db)
+}
+
+/** Демо-контент заявок (уровни 1–6): только в пустую БД */
+async function seedCore(db: PGlite): Promise<void> {
   const { rows } = await db.query<{ n: number }>('SELECT COUNT(*)::int AS n FROM users')
   if ((rows[0]?.n ?? 0) > 0) return
 
@@ -257,4 +300,55 @@ export async function nextRequestId(db: PGlite): Promise<string> {
     "SELECT COALESCE(MAX(CAST(substring(id FROM 4) AS int)), 100) AS n FROM requests WHERE id LIKE 'WF-%'",
   )
   return `WF-${(rows[0]?.n ?? 100) + 1}`
+}
+
+// ─── Seed домена «Бронирование ресурсов» ────────────────────────────────────
+
+const SEED_RESOURCES: { name: string; type: string; description: string; responsible: string }[] = [
+  { name: 'Переговорная «Орбита»', type: 'meeting_room', description: '6 мест, экран 55″, видеосвязь', responsible: 'Марина Зайцева' },
+  { name: 'Проектор Epson EB-U05', type: 'equipment', description: 'Переносной проектор, кабель HDMI в комплекте', responsible: 'Тимур Алиев' },
+  { name: 'Тестовый стенд №1', type: 'equipment', description: 'Выделенный сервер для нагрузочных тестов', responsible: 'Игорь Лебедев' },
+  { name: 'Служебный автомобиль', type: 'vehicle', description: 'Renault Logan, парковка −1 этаж', responsible: 'Ольга Соколова' },
+]
+
+async function seedResourcesIfEmpty(db: PGlite): Promise<void> {
+  const { rows } = await db.query<{ n: number }>('SELECT COUNT(*)::int AS n FROM resources')
+  if ((rows[0]?.n ?? 0) > 0) return
+  for (const r of SEED_RESOURCES) {
+    await db.query(
+      'INSERT INTO resources (name, type, description, responsible) VALUES ($1, $2, $3, $4)',
+      [r.name, r.type, r.description, r.responsible],
+    )
+  }
+}
+
+/** Пара демо-броней на ближайшие дни — чтобы календарь занятости был виден
+ *  сразу после первого входа. Только в пустую таблицу bookings. */
+async function seedDemoBookingsIfEmpty(db: PGlite): Promise<void> {
+  const { rows: bookingRows } = await db.query<{ n: number }>('SELECT COUNT(*)::int AS n FROM bookings')
+  if ((bookingRows[0]?.n ?? 0) > 0) return
+
+  const { rows: userRows } = await db.query<{ id: number; email: string }>(
+    "SELECT id, email FROM users WHERE role = 'admin' ORDER BY id LIMIT 1",
+  )
+  const admin = userRows[0]
+  if (!admin) return // неконсистентная БД — демо-брони не обязательны
+
+  const dayAt = (offsetDays: number, hour: number): string => {
+    const d = new Date()
+    d.setDate(d.getDate() + offsetDays)
+    d.setHours(hour, 0, 0, 0)
+    return d.toISOString()
+  }
+
+  await db.query(
+    `INSERT INTO bookings (resource_id, title, start_at, end_at, participants, created_by)
+     VALUES (1, 'Планёрка команды поддержки', $1, $2, $3, $4)`,
+    [dayAt(1, 10), dayAt(1, 11), ['i.lebedev@octagon.local', 'o.sokolova@octagon.local'], admin.id],
+  )
+  await db.query(
+    `INSERT INTO bookings (resource_id, title, start_at, end_at, participants, created_by)
+     VALUES (1, 'Демо-стенд: прогон нагрузочных тестов', $1, $2, $3, $4)`,
+    [dayAt(2, 15), dayAt(2, 17), ['t.aliev@octagon.local'], admin.id],
+  )
 }
