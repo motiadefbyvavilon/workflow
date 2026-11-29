@@ -3,6 +3,65 @@
 Учебный full-stack проект практики «Октагон». Трекер заявок команды на
 **Nuxt 4 + Vue 3 + TypeScript + Pinia + Nitro + PostgreSQL**.
 
+## Модуль «Бронирование ресурсов»
+
+Отдельный домен приложения (страница `/booking`, под auth middleware, в
+навигации обоих layout). Пять возможностей:
+
+- **Календарь занятости** — сетка 7 дней × часовые слоты (08:00–20:00) выбранного
+  ресурса, навигация по неделям, локаль `Intl ru-RU`
+  (`app/components/booking/BookingCalendar.vue`). Клик по свободному слоту
+  предзаполняет форму.
+- **Бронь (ресурс + дата + время)** — форма `/booking` (ресурс, дата, начало/
+  конец, тема, участники — email через запятую). Таблицы `resources` и
+  `bookings` (миграции и демо-ресурсы в `server/utils/db.ts`), API
+  `/api/resources` (GET/POST/PATCH/DELETE) и `/api/bookings` (GET с фильтром
+  `resource_id` + период, POST). Валидация: `end > start`, не в прошлом,
+  email-формат — на клиенте и на сервере (zod).
+- **Конфликт пересечения слотов** — брони — полуинтервалы `[start, end)`: стык
+  границ (10:00–11:00 и 11:00–12:00) — НЕ конфликт. Точная проверка — чистая
+  функция `overlaps()` (`shared/booking.ts`), сервер отвечает **409** со
+  списком мешающих броней (`data.conflicts`), форма выводит их перечнем.
+- **Уведомления участникам** — при создании брони каждому участнику ставится
+  внутреннее уведомление (таблица `notifications`), блок «Уведомления» на
+  странице обновляется после создания, успех подтверждается тостом. Реальная
+  почта за пределами модуля — здесь очередь/журнал (`GET /api/notifications`).
+- **Синхронизация с календарями (ICS)** — iCalendar-экспорт (RFC 5545, даты в
+  UTC): одна бронь `GET /api/bookings/:id/calendar.ics` (ссылки в списке
+  «Брони недели») и расписание ресурса `GET /api/resources/:id/calendar.ics`
+  (кнопка «Экспорт ICS»). Генерация — чистые функции `buildIcsEvent` /
+  `buildIcsCalendar` (`shared/booking.ts`).
+
+Тесты: unit — `booking-overlap.spec.ts` (стык границ, вложенность, ISO/Date),
+`booking-participants.spec.ts` (парсинг, дедуп, битые email), `booking-ics.spec.ts`
+(структура VCALENDAR, формат UTC, экранирование, CRLF), `use-bookings.spec.ts`
+(обработка 409 в composable, мок-fetcher); интеграционный —
+`tests/integration/bookings.spec.ts` (репозиторий против настоящего PGlite:
+создание, 409-ветка, стык границ, фильтры, уведомления).
+
+## Уровень 6 — SSR, SEO, hydration и performance
+
+- **Публичные страницы**: лендинг `/` (доработан: hero, шаги, тизеры статей, CTA),
+  `/faq` (аккордеон на нативных `<details>`), `/help` (help center), `/articles`
+  и `/articles/<slug>` — 5 статей базы знаний. Контент — статические TS-модули
+  (`app/content/`), весь текст присутствует в SSR-HTML первым ответом.
+- **SEO**: у каждой публичной страницы уникальные title/description, canonical
+  (`app/utils/site.ts`, домен `https://workflow.example.com`) и Open Graph
+  (`og:type=article` у статей). `public/robots.txt` со ссылкой на sitemap;
+  статический `public/sitemap.xml` (публичные маршруты + статьи; синхронизация
+  с контент-модулем проверяется unit-тестом `articles.spec.ts`).
+- **404**: несуществующий слаг статьи отдаёт HTTP 404 (Nuxt error page).
+- **Режимы рендеринга** (`routeRules` в `nuxt.config.ts`): публичные — SSR-first;
+  приватная зона (`/dashboard`, `/requests/**`, `/profile`) — CSR-only (`ssr: false`):
+  она требует сессию и всё равно грузит данные на клиенте, серверный рендер был
+  мёртвым грузом (HTML `/requests` уменьшился 13,8 → 2,4 КБ).
+- **Hydration mismatch**: вручную не обнаружен (все SSR-страницы проверены через
+  консоль браузера); отсутствие закреплено регрессионным `tests/e2e/hydration.spec.ts`.
+- **Оптимизации**: SVG-иллюстрации с явными width/height (hero — `fetchpriority=high`,
+  нижесгибовая — `loading="lazy"`), code splitting по маршрутам (проверен),
+  приватная зона вынесена из SSR.
+- **Метрики до/после, performance budget и обоснования** — в [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+
 ## Уровень 5 — debugging, testing, надёжность
 
 Найдены и исправлены 5 багов (для каждого — воспроизведение, причина,
