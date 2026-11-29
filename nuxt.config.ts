@@ -38,5 +38,6 @@ export default defineNuxtConfig({
     '/dashboard': { ssr: false },
     '/profile': { ssr: false },
     '/requests/**': { ssr: false },
+    '/booking': { ssr: false },
   },
 })
