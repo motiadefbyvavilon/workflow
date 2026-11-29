@@ -3,7 +3,7 @@
 // (PGlite-seed выполняется при старте сервера). webServer запускает
 // node .output/server/index.mjs сам — main-сервер на 5205 не нужен.
 // Данные БД — во временном каталоге ОС: вне репозитория (OneDrive/облачная
-// синхронизация держала файлы PGlite и давала транзиентные ENOENT).
+// синхронизация держали файлы PGlite и давали транзиентные ENOENT).
 import { defineConfig } from '@playwright/test'
 
 const E2E_PORT = 5210
